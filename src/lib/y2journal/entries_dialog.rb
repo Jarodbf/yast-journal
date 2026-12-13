@@ -110,17 +110,34 @@ module Y2Journal
 
     def table_items
       search = Regexp.escape(Yast::UI.QueryWidget(Id(:search), :Value) || "")
+      # Debian port: compiled once, not once per field of each entry
+      regexp = Regexp.new(search, Regexp::IGNORECASE)
 
-      # Reduce it to an array with only the visible fields
-      entries_fields = @query.entries.map do |entry|
-        @query.columns.map { |c| entry.send(c[:method]) }
-      end
       # Grep for entries matching the search in any visible field
-      entries_fields.select! do |fields|
-        fields.any? { |f| Regexp.new(search, Regexp::IGNORECASE).match(f) }
+      matching = entries_fields.select do |fields|
+        fields.any? { |f| f.is_a?(String) && regexp.match?(f) }
       end
       # Return the result as an array of Items
-      entries_fields.map { |fields| Item(*fields) }
+      matching.map { |fields| Item(*fields) }
+    end
+
+    # The visible fields of each entry
+    #
+    # Debian port: computed once for the entries read by the query, not
+    # again for each letter typed in the search box (2 s for 6,000 entries).
+    # A new query or a refresh gives a new array of entries (of the query,
+    # not of its presenter, which decorates them again on each call):
+    # computed again.
+    #
+    # @return [Array<Array>]
+    def entries_fields
+      source = @query.query.entries
+      return @entries_fields if @entries_fields_source.equal?(source)
+
+      @entries_fields_source = source
+      @entries_fields = @query.entries.map do |entry|
+        @query.columns.map { |c| entry.send(c[:method]) }
+      end
     end
 
     def footer

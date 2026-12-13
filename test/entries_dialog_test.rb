@@ -57,6 +57,57 @@ describe Y2Journal::EntriesDialog do
     end
   end
 
+  # Debian port: the search does not format all the entries again
+  describe "#search_handler" do
+    def entry(time, source, message)
+      double("Entry", timestamp: Time.parse("2026-12-13 #{time}"), process_name: source,
+        pid: nil, syslog_id: nil, unit: nil, message: message)
+    end
+
+    let(:entries) do
+      [entry("18:00:01", "cron", "Hello"), entry("18:00:02", "yasttest", "YAST-JOURNAL-TEST (x+1)")]
+    end
+    let(:search) { +"" }
+
+    before do
+      allow(query).to receive(:entries).and_return(entries)
+      allow(Yast::UI).to receive(:QueryWidget).with(Id(:search), :Value) { search }
+      allow(Yast::UI).to receive(:ChangeWidget)
+    end
+
+    def shown
+      items = nil
+      allow(Yast::UI).to receive(:ChangeWidget).with(Id(:table), :Items, anything) do |*args|
+        items = args.last
+      end
+      subject.search_handler
+      items.map { |i| i.params.last }
+    end
+
+    it "shows the entries matching the text in any column, ignoring the case" do
+      expect(shown).to eq(["Hello", "YAST-JOURNAL-TEST (x+1)"])
+      search.replace("journal-test (X+1")
+      expect(shown).to eq(["YAST-JOURNAL-TEST (x+1)"])
+      search.replace("CRON")
+      expect(shown).to eq(["Hello"])
+    end
+
+    it "formats the entries only once for many searches" do
+      shown
+      expect(entries.first).to_not receive(:message)
+      search.replace("hel")
+      expect(shown).to eq(["Hello"])
+    end
+
+    it "formats them again after a refresh" do
+      shown
+      new_entries = [entry("18:00:03", "s", "New")]
+      allow(query).to receive(:entries).and_return(new_entries)
+      subject.refresh_handler
+      expect(shown).to eq(["New"])
+    end
+  end
+
   describe "#filter_handler" do
     it "reports an error when journalctl fails" do
       expect_any_instance_of(Y2Journal::QueryDialog).to receive(:run)
